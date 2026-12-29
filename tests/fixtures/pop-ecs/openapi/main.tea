@@ -1,0 +1,14 @@
+import './utils' OpenApiUtil;
+
+type @endpoint = string
+type @regionId = string
+type @endpointRule = string
+type @endpointMap = map[string]string
+type @suffix = string
+type @network = string
+type @productId = string
+type @spi = any
+
+init(config: OpenApiUtil.Config);
+function checkConfig(config: OpenApiUtil.Config) throws: void;
+async function callApi(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, runtime: $RuntimeOptions): object;

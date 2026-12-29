@@ -1,0 +1,20 @@
+@clientName("Utils")
+model Config {
+  endpoint?: string,
+}
+model OpenApiRequest {
+  query?: map[string]string,
+}
+model Params {
+  action: string,
+  version: string,
+  protocol: string,
+  pathname: string,
+  method: string,
+  authType: string,
+  bodyType: string,
+  reqBodyType: string,
+  style?: string,
+}
+static function query(filter: object): map[string]string;
+static function getEndpointRules(product: string, regionId: string, endpointType: string, network: string, suffix: string) throws: string;

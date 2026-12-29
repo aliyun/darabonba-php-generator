@@ -8,6 +8,21 @@ const DSL = require('@darabonba/parser');
 
 let Generator = require('../lib/generator');
 
+function removeDirectory(directory) {
+  if (!fs.existsSync(directory)) {
+    return;
+  }
+  for (const name of fs.readdirSync(directory)) {
+    const entry = path.join(directory, name);
+    if (fs.lstatSync(entry).isDirectory()) {
+      removeDirectory(entry);
+    } else {
+      fs.unlinkSync(entry);
+    }
+  }
+  fs.rmdirSync(directory);
+}
+
 function compareDirectories(expectedDir, outputDir) {
   const expectedFiles = fs.readdirSync(expectedDir);
   const outputFiles = fs.readdirSync(outputDir);
@@ -32,6 +47,23 @@ function compareDirectories(expectedDir, outputDir) {
       assert.deepStrictEqual(expectedContent, acutalContent);
     }
   }
+}
+
+function generate(mainFilePath, outputDir, pkgInfo = {}, inputDsl) {
+  const php = pkgInfo.php || {
+    package: 'Dara.PHP.Tests',
+    clientName: 'Client',
+    modelDirName: 'Models'
+  };
+  const generator = new Generator({
+    outputDir,
+    ...php,
+    ...pkgInfo
+  });
+  const dsl = inputDsl || fs.readFileSync(mainFilePath, 'utf8');
+  const ast = DSL.parse(dsl, mainFilePath);
+  generator.visit(ast);
+  return fs.readFileSync(path.join(outputDir, 'src/Client.php'), 'utf8');
 }
 
 function check(mainFilePath, outputDir, expectedPath, pkgInfo = {}) {
@@ -269,5 +301,174 @@ describe('new Generator', function() {
       editable: false,
       allCheck: true,
     });
+  });
+
+  it('OpenAPI product should use Composer runtime metadata and actual endpoint configuration', function () {
+    const outputDir = path.join(__dirname, 'output/phase2');
+    const pkgDir = path.join(__dirname, 'fixtures/phase2');
+    const mainFilePath = path.join(pkgDir, 'main.dara');
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'Darafile'), 'utf8'));
+    removeDirectory(outputDir);
+    check(mainFilePath, outputDir, path.join(__dirname, 'expected/phase2'), {
+      pkgDir,
+      ...pkg
+    });
+    const generated = fs.readFileSync(path.join(outputDir, 'src/Client.php'), 'utf8');
+    assert.ok(generated.indexOf('parent::__construct($config);') < generated.indexOf('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;'));
+    assert.ok(generated.indexOf('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;') < generated.indexOf('$this->_attributeMap->key[\'productVersion\']'));
+    assert.ok(generated.includes('if (isset($this->_attributeMap))'));
+    assert.ok(generated.includes('$this->_attributeMap->key[\'productVersion\'] = "u"'));
+    assert.ok(generated.includes('\\Composer\\InstalledVersions::isInstalled("alibabacloud/example")'));
+    assert.ok(generated.includes('\\Composer\\InstalledVersions::getPrettyVersion("alibabacloud/example")'));
+    assert.ok(generated.includes('$this->_attributeMap->key[\'endpointSource\'] = \'p\''));
+    assert.ok(generated.includes('$this->_attributeMap->key[\'endpointSource\'] = \'l\''));
+    assert.ok(generated.includes('$this->_attributeMap->key[\'endpointSource\'] = \'u\''));
+  });
+
+  it('OpenAPI product should preserve Composer version priority and reject ranged releases', function () {
+    const pkgDir = path.join(__dirname, 'fixtures/phase2');
+    const mainFilePath = path.join(pkgDir, 'main.dara');
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'Darafile'), 'utf8'));
+    const existingDir = path.join(__dirname, 'output/phase2-existing-version');
+    removeDirectory(existingDir);
+    fs.mkdirSync(existingDir, { recursive: true });
+    fs.writeFileSync(path.join(existingDir, 'composer.json'), JSON.stringify({ name: 'alibabacloud/existing', version: '9.9.9' }));
+    const existing = generate(mainFilePath, existingDir, { pkgDir, ...pkg });
+    assert.ok(existing.includes('$this->_attributeMap->key[\'productVersion\'] = "u"'));
+    assert.ok(existing.includes('\\Composer\\InstalledVersions::getPrettyVersion("alibabacloud/existing")'));
+    const composer = JSON.parse(fs.readFileSync(path.join(existingDir, 'composer.json'), 'utf8'));
+    assert.strictEqual(composer.name, 'alibabacloud/existing');
+    assert.strictEqual(composer.version, '9.9.9');
+
+    const cases = [
+      ['alibabacloud/example:~2.3.4', 'u'],
+      ['alibabacloud/example:^2.3.4', 'u'],
+      ['alibabacloud/example:v3.4.5', 'u'],
+      ['^4.5.6', 'u'],
+      ['alibabacloud/example:^~5.6.7', 'u'],
+      ['alibabacloud/example:1.0.0 || 2.0.0', 'u'],
+      ['alibabacloud/example:not-a-version', 'u'],
+      [null, 'u'],
+    ];
+    cases.forEach(([release, expected], index) => {
+      const caseOutputDir = path.join(__dirname, `output/phase2-release-${index}`);
+      removeDirectory(caseOutputDir);
+      const generated = generate(mainFilePath, caseOutputDir, {
+        pkgDir,
+        ...pkg,
+        releases: release === null ? {} : { php: release }
+      });
+      assert.ok(generated.includes(`$this->_attributeMap->key['productVersion'] = ${JSON.stringify(expected)}`), release);
+    });
+  });
+
+  it('OpenAPI product should compare the final endpoint with the parent snapshot', function () {
+    const pkgDir = path.join(__dirname, 'fixtures/phase2');
+    const mainFilePath = path.join(pkgDir, 'main.dara');
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'Darafile'), 'utf8'));
+    const original = fs.readFileSync(mainFilePath, 'utf8');
+    const dsl = original.replace(/init\(config: OpenApi\.Config\) \{[\s\S]*?\n\}/,
+      'init(config: OpenApi.Config) {\n  super(config);\n  @endpoint = getEndpoint(\'ecs\', @regionId, @endpointRule, @network, @suffix, @endpointMap, @endpoint);\n}')
+      .replace('extends OpenApi;', 'extends OpenApi;\n\ntype @endpoint = string\ntype @regionId = string\ntype @endpointRule = string\ntype @network = string\ntype @suffix = string\ntype @endpointMap = map[string]string') +
+      '\nfunction getEndpoint(productId: string, regionId: string, endpointRule: string, network: string, suffix: string, endpointMap: map[string]string, endpoint: string): string {\n  return endpoint;\n}\n';
+    const generated = generate(mainFilePath, path.join(__dirname, 'output/phase2-product-shape'), { pkgDir, ...pkg }, dsl);
+    assert.strictEqual(generated, fs.readFileSync(path.join(__dirname, 'expected/phase2-product-shape/Client.php'), 'utf8'));
+    assert.ok(generated.includes('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;'));
+    assert.ok(generated.includes('$this->_endpoint !== $_endpointSource'));
+    assert.ok(generated.includes('$this->_attributeMap->key[\'endpointSource\'] = \'p\';'));
+  });
+
+  it('OpenAPI product should support empty, multi-parameter, non-Config and escaped constructors', function () {
+    const pkgDir = path.join(__dirname, 'fixtures/phase2');
+    const mainFilePath = path.join(pkgDir, 'main.dara');
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'Darafile'), 'utf8'));
+    const original = fs.readFileSync(mainFilePath, 'utf8');
+    const replaceInit = init => original.replace(/init\(config: OpenApi\.Config\) \{[\s\S]*?\n\}/, init);
+    const generateInit = (name, init) => {
+      const caseOutputDir = path.join(__dirname, `output/phase2-${name}`);
+      removeDirectory(caseOutputDir);
+      return generate(mainFilePath, caseOutputDir, { pkgDir, ...pkg }, replaceInit(init));
+    };
+
+    const zero = generateInit('zero', 'init() {\n  super(new OpenApi.Config{});\n}');
+    assert.ok(zero.includes('public function __construct()'));
+    assert.ok(zero.includes('$this->_attributeMap->key[\'endpointSource\'] = \'u\''));
+
+    const multi = generateInit('multi', 'init(label: string, config: OpenApi.Config) {\n  super(config);\n}');
+    assert.ok(multi.includes('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;'));
+    assert.ok(multi.includes('elseif ($this->_endpoint !== $_endpointSource)'));
+    assert.ok(!multi.includes('$label->endpoint'));
+
+    const nonConfig = generateInit('non-config', 'init(label: string) {\n  super(new OpenApi.Config{});\n}');
+    assert.ok(!nonConfig.includes('$label->endpoint'));
+    assert.ok(nonConfig.includes('$this->_attributeMap->key[\'endpointSource\'] = \'u\''));
+
+    const escaped = generateInit('escaped', 'init(function: OpenApi.Config) {\n  super(function);\n}');
+    assert.ok(escaped.includes('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;'));
+    assert.ok(escaped.includes('elseif ($this->_endpoint !== $_endpointSource)'));
+
+    const alias = generateInit('alias', 'init(config: OpenApi.Config) {\n  var cfg = config;\n  super(cfg);\n}');
+    const aliasSnapshot = '$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;';
+    assert.ok(alias.includes(aliasSnapshot));
+    assert.ok(alias.indexOf('parent::__construct($cfg);') < alias.indexOf(aliasSnapshot));
+    assert.ok(alias.includes('elseif ($this->_endpoint !== $_endpointSource)'));
+    assert.ok(alias.includes('$this->_attributeMap->key[\'endpointSource\'] = \'p\';'));
+
+    const copied = generateInit('copied-alias', 'type @endpoint = string\n\ninit(config: OpenApi.Config) {\n  var cfg = config;\n  super(cfg);\n  @endpoint = config.endpoint;\n}');
+    assert.ok(copied.includes(aliasSnapshot));
+    assert.ok(copied.includes('$this->_attributeMap->key[\'endpointSource\'] = \'p\';'));
+
+    const mutated = generateInit('mutated', 'init(config: OpenApi.Config) {\n  super(config);\n  config.endpoint = "";\n}');
+    const snapshot = '$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;';
+    assert.ok(mutated.indexOf(snapshot) >= 0);
+    assert.ok(mutated.indexOf('parent::__construct($config);') < mutated.indexOf(snapshot));
+    assert.ok(mutated.indexOf(snapshot) < mutated.indexOf('$config->endpoint = \'\';'));
+    assert.ok(mutated.includes('elseif ($this->_endpoint !== $_endpointSource)'));
+    assert.ok(!mutated.includes('if ($config->endpoint)'));
+
+    const local = generateInit('local', 'type @endpoint = string\n\ninit(config: OpenApi.Config) {\n  super(config);\n  @endpoint = "https://local.example";\n}');
+    assert.ok(local.includes('$_endpointSource = isset($this->_endpoint) ? $this->_endpoint : null;'));
+    assert.ok(local.includes('elseif ($this->_endpoint !== $_endpointSource)'));
+
+    const generator = Object.create(Generator.prototype);
+    generator.parentModule = { lexeme: 'OpenApi' };
+    generator.moduleClass = new Map([['OpenApi', { namespace: 'Darabonba\\OpenApi', className: 'OpenApiClient' }]]);
+    generator.config = { package: 'Dara.PHP.Tests', packageInfo: {}, releases: { php: 'alibabacloud/example:1.2.3' } };
+    generator.requires = {};
+    generator.typedef = {};
+    generator.composer = {};
+    generator.initComposer();
+    let generatedFallback = '';
+    generator.emit = text => { generatedFallback += text; };
+    generator.visitUserAgentMetadata({
+      params: { params: [] },
+      initBody: { stmts: [{ type: 'super', args: [] }] }
+    }, 0);
+    generator.visitUserAgentMetadata({ params: { params: [] }, initBody: { stmts: [] } }, 0);
+    assert.ok(generatedFallback.includes('$this->_attributeMap->key[\'productVersion\'] = "u"'));
+    assert.ok(generatedFallback.includes('$this->_attributeMap->key[\'endpointSource\'] = \'u\''));
+  });
+
+  it('OpenAPI product should reject a rebound Config parameter or alias as user input', function () {
+    const pkgDir = path.join(__dirname, 'fixtures/phase2');
+    const mainFilePath = path.join(pkgDir, 'main.dara');
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'Darafile'), 'utf8'));
+    const original = fs.readFileSync(mainFilePath, 'utf8');
+    const generateInit = (name, init) => {
+      const caseOutputDir = path.join(__dirname, `output/phase2-${name}`);
+      removeDirectory(caseOutputDir);
+      const dsl = original.replace(/init\(config: OpenApi\.Config\) \{[\s\S]*?\n\}/, init);
+      return generate(mainFilePath, caseOutputDir, { pkgDir, ...pkg }, dsl);
+    };
+    const endpointSourceP = '$this->_attributeMap->key[\'endpointSource\'] = \'p\';';
+    const endpointSourceU = '$this->_attributeMap->key[\'endpointSource\'] = \'u\';';
+
+    const rebound = generateInit('rebound-config', 'init(config: OpenApi.Config) {\n  config = new OpenApi.Config{};\n  super(config);\n}');
+    assert.ok(rebound.includes(endpointSourceU));
+    assert.ok(!rebound.includes(endpointSourceP));
+
+    const reboundAlias = generateInit('rebound-alias', 'init(config: OpenApi.Config) {\n  var cfg = config;\n  cfg = new OpenApi.Config{};\n  super(cfg);\n}');
+    assert.ok(reboundAlias.includes(endpointSourceU));
+    assert.ok(!reboundAlias.includes(endpointSourceP));
   });
 });

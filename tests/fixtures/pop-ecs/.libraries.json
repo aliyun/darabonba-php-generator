@@ -1,0 +1,4 @@
+{
+  "alibabacloud:OpenApiV2:*": "openapi",
+  "alibabacloud:GatewayPOPV2:*": "gateway"
+}

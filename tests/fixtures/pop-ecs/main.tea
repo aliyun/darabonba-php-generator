@@ -1,0 +1,124 @@
+/**
+ *
+ */
+import GatewayClient;
+import OpenApi;
+import OpenApi.OpenApiUtil;
+
+extends OpenApi;
+
+
+init(config: OpenApiUtil.Config){
+  super(config);
+  @productId = 'Ecs';
+  var gatewayClient = new GatewayClient();
+  @spi = gatewayClient;
+  @endpointRule = 'regional';
+  @endpointMap = {
+    'cn-hangzhou' = 'ecs-cn-hangzhou.aliyuncs.com',
+  };
+
+  checkConfig(config);
+  @endpoint = getEndpoint('ecs', @regionId, @endpointRule, @network, @suffix, @endpointMap, @endpoint);
+}
+
+function getEndpoint(productId: string, regionId: string, endpointRule: string, network: string, suffix: string, endpointMap: map[string]string, endpoint: string) throws: string{
+  if (!$isNull(endpoint)) {
+    return endpoint;
+  }
+
+  if (!$isNull(endpointMap) && !$isNull(endpointMap[regionId])) {
+    return endpointMap[regionId];
+  }
+  return OpenApiUtil.getEndpointRules(productId, regionId, endpointRule, network, suffix);
+}
+
+model DescribeRegionsRequest {
+  acceptLanguage?: string(name='AcceptLanguage'),
+  instanceChargeType?: string(name='InstanceChargeType'),
+  ownerAccount?: string(name='OwnerAccount'),
+  ownerId?: long(name='OwnerId'),
+  resourceOwnerAccount?: string(name='ResourceOwnerAccount'),
+  resourceOwnerId?: long(name='ResourceOwnerId'),
+  resourceType?: string(name='ResourceType'),
+}
+
+model DescribeRegionsResponseBody = {
+  regions?: {
+    region?: [
+      {
+        localName?: string(name='LocalName'),
+        regionEndpoint?: string(name='RegionEndpoint'),
+        regionId?: string(name='RegionId'),
+        status?: string(name='Status'),
+      }
+    ](name='Region'),
+  }(name='Regions'),
+  requestId?: string(name='RequestId'),
+}
+
+model DescribeRegionsResponse = {
+  headers?: map[string]string(name='headers'),
+  statusCode?: int32(name='statusCode'),
+  body?: DescribeRegionsResponseBody(name='body'),
+}
+
+/**
+ * @summary Queries a list of regions based on parameters such as billing method and resource type.
+ *
+ * @param request DescribeRegionsRequest
+ * @param runtime runtime options for this request RuntimeOptions
+ * @return DescribeRegionsResponse
+ */
+@context("describeRegionsWithContext")
+async function describeRegionsWithOptions(request: DescribeRegionsRequest, runtime: $RuntimeOptions): DescribeRegionsResponse {
+  request.validate();
+  var query = {};
+  if (!$isNull(request.acceptLanguage)) {
+    query['AcceptLanguage'] = request.acceptLanguage;
+  }
+  if (!$isNull(request.instanceChargeType)) {
+    query['InstanceChargeType'] = request.instanceChargeType;
+  }
+  if (!$isNull(request.ownerAccount)) {
+    query['OwnerAccount'] = request.ownerAccount;
+  }
+  if (!$isNull(request.ownerId)) {
+    query['OwnerId'] = request.ownerId;
+  }
+  if (!$isNull(request.resourceOwnerAccount)) {
+    query['ResourceOwnerAccount'] = request.resourceOwnerAccount;
+  }
+  if (!$isNull(request.resourceOwnerId)) {
+    query['ResourceOwnerId'] = request.resourceOwnerId;
+  }
+  if (!$isNull(request.resourceType)) {
+    query['ResourceType'] = request.resourceType;
+  }
+  var req = new OpenApiUtil.OpenApiRequest{
+    query = OpenApiUtil.query(query),
+  };
+  var params = new OpenApiUtil.Params{
+    action = 'DescribeRegions',
+    version = '2014-05-26',
+    protocol = 'HTTPS',
+    pathname = '/',
+    method = 'POST',
+    authType = 'AK',
+    style = 'RPC',
+    reqBodyType = 'formData',
+    bodyType = 'json',
+  };
+  return callApi(params, req, runtime);
+}
+
+/**
+ * @summary Queries a list of regions based on parameters such as billing method and resource type.
+ *
+ * @param request DescribeRegionsRequest
+ * @return DescribeRegionsResponse
+ */
+async function describeRegions(request: DescribeRegionsRequest): DescribeRegionsResponse {
+  var runtime = new $RuntimeOptions{};
+  return describeRegionsWithOptions(request, runtime);
+}

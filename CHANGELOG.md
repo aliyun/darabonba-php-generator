@@ -1,5 +1,8 @@
 # ChangeLog
 
+## 2.0.8 2026-12-28
+- Include the endpoint source in the User-Agent of generated OpenAPI clients. Use the installed SDK version from Composer metadata when it is available.
+
 ## 2.0.7 2026-07-14
 - Resolve WebSocketUtils inner module import.
 
