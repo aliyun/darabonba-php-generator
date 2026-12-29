@@ -1,0 +1,12 @@
+{
+  "scope": "alibabacloud",
+  "name": "Example",
+  "version": "1.2.3",
+  "main": "./main.dara",
+  "releases": {
+    "php": "alibabacloud/example:^1.2.3"
+  },
+  "libraries": {
+    "OpenApi": "alibabacloud:OpenApi:*"
+  }
+}

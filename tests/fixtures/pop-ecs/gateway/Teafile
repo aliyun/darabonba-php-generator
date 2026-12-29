@@ -1,0 +1,12 @@
+{
+  "scope": "alibabacloud",
+  "name": "GatewayPOPV2",
+  "version": "0.1.1",
+  "main": "./main.tea",
+  "releases": {
+    "php": "alibabacloud/gateway-pop:^0.0.8"
+  },
+  "php": {
+    "package": "Darabonba.GatewayPop"
+  }
+}

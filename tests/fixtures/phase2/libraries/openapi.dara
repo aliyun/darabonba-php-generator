@@ -1,0 +1,5 @@
+init(config: Config);
+
+model Config = {
+  endpoint?: string,
+}

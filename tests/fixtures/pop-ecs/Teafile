@@ -1,0 +1,25 @@
+{
+  "name": "Ecs20140526",
+  "scope": "alibabacloud",
+  "version": "0.0.1",
+  "main": "./main.tea",
+  "php": {
+    "package": "AlibabaCloud.SDK.Ecs.V20140526",
+    "clientName": "Ecs",
+    "packageInfo": {
+      "name": "alibabacloud/ecs-20140526",
+      "desc": "Alibaba Cloud Elastic Compute Service (20140526) SDK Library for PHP",
+      "github": "https://github.com/aliyun/alibabacloud-php-sdk",
+      "files": {
+        "LICENSE": "../LICENSE"
+      }
+    }
+  },
+  "libraries": {
+    "OpenApi": "alibabacloud:OpenApiV2:*",
+    "GatewayClient": "alibabacloud:GatewayPOPV2:*"
+  },
+  "releases": {
+    "php": "alibabacloud/ecs-20140526:^0.1.0"
+  }
+}
